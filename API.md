@@ -1,54 +1,52 @@
-# API 端点 / API Endpoints
+# API 端点
 
-## 端点列表 / Endpoint List
+## 端点列表
 
-| 方法 / Method | 路径 / Path | 说明 / Description |
+| 方法 | 路径 | 说明 |
 | --- | --- | --- |
-| POST | `/v1/messages` | Anthropic Messages，支持 SSE / Anthropic Messages, supports SSE |
-| POST | `/v1/messages/count_tokens` | 本地 token 估算 + 价格估算，不打上游 / Local token estimation + price estimation, no upstream call |
-| POST | `/v1/chat/completions` | OpenAI Chat Completions，支持 SSE / OpenAI Chat Completions, supports SSE |
-| GET | `/v1/models`、`/v1/models/{id}` | 同一份 JSON 同时满足两种客户端 / Same JSON satisfies both clients |
-| GET | `/v1/status` | 版本、模型数、provider 数（需要 token）/ Version, model count, provider count (requires token) |
-| GET | `/health` | 只回 `{"status":"ok"}`，唯一免鉴权的路由 / Only returns `{"status":"ok"}`, the only unauthenticated route |
+| POST | `/v1/messages` | Anthropic Messages，支持 SSE |
+| POST | `/v1/messages/count_tokens` | 本地 token 估算 + 价格估算，不打上游 |
+| POST | `/v1/chat/completions` | OpenAI Chat Completions，支持 SSE |
+| GET | `/v1/models`、`/v1/models/{id}` | 同一份 JSON 同时满足两种客户端 |
+| GET | `/v1/status` | 版本、模型数、provider 数（需要 token） |
+| GET | `/health` | 只回 `{"status":"ok"}`，唯一免鉴权的路由 |
 
-## `/v1` 前缀 / `/v1` Prefix
+## `/v1` 前缀
 
 **`/v1` 前缀可有可无**：上面每个路径去掉 `/v1` 也一样能用。
-**`/v1` prefix is optional**: All paths above work without `/v1`.
 
-例如 / For example:
+例如：
 - `/models` 等同于 `/v1/models`
 - `/chat/completions` 等同于 `/v1/chat/completions`
 - `/messages` 等同于 `/v1/messages`
 
-## 认证 / Authentication
+## 认证
 
 支持两种认证方式：
-Two authentication methods supported:
 
 1. **API Key** - `x-api-key: <token>` 或 `Authorization: Bearer <token>`
-2. **Token** - 本地生成的访问令牌 / Locally generated access token
+2. **Token** - 本地生成的访问令牌
 
 ```sh
-# 使用 API key / Using API key
+# 使用 API key
 curl -H "x-api-key: zr-..." http://127.0.0.1:8787/v1/models
 
-# 使用 Bearer token / Using Bearer token
+# 使用 Bearer token
 curl -H "Authorization: Bearer zr-..." http://127.0.0.1:8787/v1/models
 ```
 
-## 响应头 / Response Headers
+## 响应头
 
-- `x-zroutery-model` - 实际回答的模型 ID / Model ID that actually responded
-- `x-zroutery-provider` - 实际回答的提供商 / Provider that actually responded
-- `x-zroutery-degraded: 1` - 所有候选都在熔断中，属于兜底调用 / All candidates circuit-broken, fallback call
-- `x-zroutery-cost` - 花费（如 `CNY 0.000048`）/ Cost (e.g., `CNY 0.000048`)
+- `x-zroutery-model` - 实际回答的模型 ID
+- `x-zroutery-provider` - 实际回答的提供商
+- `x-zroutery-degraded: 1` - 所有候选都在熔断中，属于兜底调用
+- `x-zroutery-cost` - 花费（如 `CNY 0.000048`）
 
-## 错误处理 / Error Handling
+## 错误处理
 
-### 错误响应格式 / Error Response Format
+### 错误响应格式
 
-#### Anthropic 风格 / Anthropic Style
+#### Anthropic 风格
 
 ```json
 {
@@ -60,7 +58,7 @@ curl -H "Authorization: Bearer zr-..." http://127.0.0.1:8787/v1/models
 }
 ```
 
-#### OpenAI 风格 / OpenAI Style
+#### OpenAI 风格
 
 ```json
 {
@@ -73,43 +71,39 @@ curl -H "Authorization: Bearer zr-..." http://127.0.0.1:8787/v1/models
 }
 ```
 
-### 错误类型 / Error Types
+### 错误类型
 
-| 错误类型 / Error Type | HTTP 状态码 / HTTP Status | 说明 / Description |
+| 错误类型 | HTTP 状态码 | 说明 |
 | --- | --- | --- |
-| `invalid_request_error` | 400 | 请求格式错误 / Malformed request |
-| `request_too_large` | 413 | 请求体超过限制 / Request body exceeds limit |
-| `not_found_error` | 404 | 模型或端点不存在 / Model or endpoint not found |
-| `overloaded_error` | 503 | 没有可用候选 / No available candidates |
-| `authentication_error` | 401 | 认证失败 / Authentication failed |
-| `budget_exceeded` | 402 | 预算超限 / Budget exceeded |
-| `rate_limit_error` | 429 | 上游限流 / Upstream rate limited |
-| `timeout_error` | 504 | 请求超时 / Request timed out |
-| `api_error` | 502 | 上游错误 / Upstream error |
+| `invalid_request_error` | 400 | 请求格式错误 |
+| `request_too_large` | 413 | 请求体超过限制 |
+| `not_found_error` | 404 | 模型或端点不存在 |
+| `overloaded_error` | 503 | 没有可用候选 |
+| `authentication_error` | 401 | 认证失败 |
+| `budget_exceeded` | 402 | 预算超限 |
+| `rate_limit_error` | 429 | 上游限流 |
+| `timeout_error` | 504 | 请求超时 |
+| `api_error` | 502 | 上游错误 |
 
-### 路径错误 / Path Errors
+### 路径错误
 
 路径写错时不会给你一个空的 404，而是返回 JSON 列出真实可用的端点。
-Wrong paths don't return an empty 404, but return JSON listing actual available endpoints.
 
-### 重复前缀 / Duplicate Prefix
+### 重复前缀
 
 如果是 `/v1/v1/...` 这种重复前缀，会直接告诉你去掉 base URL 里的 `/v1`。
-If you have a duplicate prefix like `/v1/v1/...`, it will tell you to remove `/v1` from the base URL.
 
-### 方法错误 / Method Errors
+### 方法错误
 
 方法用错（比如 GET 打 `/v1/chat/completions`）会返回 405 并说明该用哪个方法。
-Wrong method (e.g., GET to `/v1/chat/completions`) returns 405 and tells you which method to use.
 
-## 端点详解 / Endpoint Details
+## 端点详解
 
 ### POST /v1/messages
 
 Anthropic Messages API 端点。
-Anthropic Messages API endpoint.
 
-#### 请求体 / Request Body
+#### 请求体
 
 ```json
 {
@@ -145,7 +139,7 @@ Anthropic Messages API endpoint.
 }
 ```
 
-#### 响应体 / Response Body
+#### 响应体
 
 ```json
 {
@@ -171,9 +165,8 @@ Anthropic Messages API endpoint.
 ### POST /v1/chat/completions
 
 OpenAI Chat Completions API 端点。
-OpenAI Chat Completions API endpoint.
 
-#### 请求体 / Request Body
+#### 请求体
 
 ```json
 {
@@ -211,7 +204,7 @@ OpenAI Chat Completions API endpoint.
 }
 ```
 
-#### 响应体 / Response Body
+#### 响应体
 
 ```json
 {
@@ -239,14 +232,12 @@ OpenAI Chat Completions API endpoint.
 ### POST /v1/messages/count_tokens
 
 本地 token 估算 + 价格估算，不打上游。
-Local token estimation + price estimation, no upstream call.
 
-#### 请求体 / Request Body
+#### 请求体
 
 与 `/v1/messages` 相同，但不需要 `stream` 字段。
-Same as `/v1/messages`, but without `stream` field.
 
-#### 响应体 / Response Body
+#### 响应体
 
 ```json
 {
@@ -267,9 +258,8 @@ Same as `/v1/messages`, but without `stream` field.
 ### GET /v1/models
 
 返回所有可用模型的列表。
-Returns list of all available models.
 
-#### 响应体 / Response Body
+#### 响应体
 
 ```json
 {
@@ -308,9 +298,8 @@ Returns list of all available models.
 ### GET /v1/status
 
 返回代理状态信息（需要认证）。
-Returns proxy status information (requires authentication).
 
-#### 响应体 / Response Body
+#### 响应体
 
 ```json
 {
@@ -323,9 +312,8 @@ Returns proxy status information (requires authentication).
 ### GET /health
 
 健康检查端点，唯一免鉴权的路由。
-Health check endpoint, the only unauthenticated route.
 
-#### 响应体 / Response Body
+#### 响应体
 
 ```json
 {
@@ -333,9 +321,9 @@ Health check endpoint, the only unauthenticated route.
 }
 ```
 
-## 示例 / Examples
+## 示例
 
-### Anthropic 风格请求 / Anthropic Style Request
+### Anthropic 风格请求
 
 ```sh
 curl http://127.0.0.1:8787/v1/messages \
@@ -349,7 +337,7 @@ curl http://127.0.0.1:8787/v1/messages \
   }'
 ```
 
-### OpenAI 风格请求 / OpenAI Style Request
+### OpenAI 风格请求
 
 ```sh
 curl http://127.0.0.1:8787/v1/chat/completions \
@@ -362,7 +350,7 @@ curl http://127.0.0.1:8787/v1/chat/completions \
   }'
 ```
 
-### 流式请求 / Streaming Request
+### 流式请求
 
 ```sh
 curl http://127.0.0.1:8787/v1/chat/completions \
@@ -376,7 +364,7 @@ curl http://127.0.0.1:8787/v1/chat/completions \
   }'
 ```
 
-### 带工具的请求 / Request with Tools
+### 带工具的请求
 
 ```sh
 curl http://127.0.0.1:8787/v1/chat/completions \

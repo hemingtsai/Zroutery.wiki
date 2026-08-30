@@ -27,6 +27,14 @@ crates/zroutery-core/     协议转换、模型注册表、路由、计费、预
                           Single request candidate polling, billing accounting, SSE pipeline
   src/sync.rs             容忍中毒的锁封装（一个线程 panic 不该拖垮整个代理）
                           Poison-tolerant lock wrapper (one thread panic shouldn't crash the whole proxy)
+  src/circuit_breaker.rs  三状态电路断路器（Closed → Open → HalfOpen）
+                          Three-state circuit breaker (Closed → Open → HalfOpen)
+  src/upstream.rs         上游 HTTP 客户端
+                          Upstream HTTP client
+  src/stats.rs            请求统计和日志
+                          Request statistics and logging
+  src/rectifier/          请求修复器
+                          Request rectifiers
 
 src-tauri/                桌面外壳：菜单栏、钥匙串、配置持久化、Tauri 命令
                           Desktop shell: menu bar, keychain, config persistence, Tauri commands
@@ -52,6 +60,42 @@ scripts/ui_layout_test.py 无头 Chromium 量界面控件的高度和基线
          ┌──────────┴──────────┐
     DeepSeek (OpenAI 兼容)   OpenAI / Anthropic / Ollama / vLLM …
 ```
+
+### 请求处理流程 / Request Processing Flow
+
+1. **接收请求** / **Receive Request**
+   - 解析 HTTP 请求体 / Parse HTTP request body
+   - 验证认证令牌 / Verify authentication token
+   - 检查请求体大小限制 / Check request body size limit
+
+2. **协议转换** / **Protocol Conversion**
+   - Anthropic Messages → IR / OpenAI Chat Completions → IR
+   - 统一中间表示 / Unified intermediate representation
+
+3. **模型解析** / **Model Resolution**
+   - 精确模型 ID 或别名 / Exact model ID or alias
+   - `*-class` 虚拟 ID / `*-class` virtual ID
+   - Claude 风格名称映射 / Claude-style name mapping
+
+4. **预算检查** / **Budget Check**
+   - 检查所有适用预算 / Check all applicable budgets
+   - 决定：允许、拒绝或降级 / Decide: allow, reject, or degrade
+
+5. **路由选择** / **Routing Selection**
+   - 根据策略选择候选模型 / Select candidate models based on strategy
+   - 考虑电路断路器状态 / Consider circuit breaker state
+   - 生成失败转移计划 / Generate failover plan
+
+6. **上游请求** / **Upstream Request**
+   - 转换为上游协议 / Convert to upstream protocol
+   - 发送 HTTP 请求 / Send HTTP request
+   - 处理响应或错误 / Handle response or error
+
+7. **响应处理** / **Response Processing**
+   - 转换回客户端协议 / Convert back to client protocol
+   - 记录费用 / Record cost
+   - 更新健康状态 / Update health status
+   - 返回响应 / Return response
 
 ## 协议转换 / Protocol Conversion
 
@@ -86,6 +130,61 @@ scripts/ui_layout_test.py 无头 Chromium 量界面控件的高度和基线
 - 音频、文件、server-side tools 这类块会被丢掉而不是报错
   Audio, file, server-side tools blocks are dropped, not errored
 
+## 核心数据结构 / Core Data Structures
+
+### ChatRequest (IR)
+
+```rust
+pub struct ChatRequest {
+    pub model: String,
+    pub system: Vec<SystemPart>,
+    pub messages: Vec<Message>,
+    pub max_tokens: Option<u32>,
+    pub temperature: Option<f64>,
+    pub top_p: Option<f64>,
+    pub top_k: Option<u32>,
+    pub stop_sequences: Vec<String>,
+    pub stream: bool,
+    pub tools: Vec<ToolDef>,
+    pub tool_choice: Option<ToolChoice>,
+    pub thinking: Option<ThinkingConfig>,
+    pub metadata_user: Option<String>,
+    pub passthrough: Map<String, Value>,
+    pub source_dialect: Dialect,
+}
+```
+
+### ModelEntry
+
+```rust
+pub struct ModelEntry {
+    pub provider_id: String,
+    pub upstream_model: String,
+    pub class: Option<ModelClass>,
+    pub priority: i32,
+    pub weight: u32,
+    pub enabled: bool,
+    pub supports_tools: bool,
+    pub supports_vision: bool,
+    pub supports_thinking: bool,
+    pub display_name: Option<String>,
+    pub aliases: Vec<String>,
+    pub max_output_tokens: Option<u32>,
+    pub pricing: Option<Pricing>,
+}
+```
+
+### Candidate
+
+```rust
+pub struct Candidate {
+    pub exposed_id: String,
+    pub entry: ModelEntry,
+    pub provider: ProviderConfig,
+    pub degraded: bool,
+}
+```
+
 ## 安全设计 / Security Design
 
 - 默认只监听 `127.0.0.1`，并且要求 `x-api-key` 或 `Authorization: Bearer <token>`
@@ -112,6 +211,57 @@ scripts/ui_layout_test.py 无头 Chromium 量界面控件的高度和基线
 - 请求日志只在内存里（环形缓冲，默认 500 条），进程退出即消失
   Request logs only in memory (ring buffer, default 500 entries), disappear on process exit
 
+## 错误处理 / Error Handling
+
+### 错误分类 / Error Classification
+
+- **可重试** / **Retryable**：网络错误、超时、上游 5xx 等
+  Network errors, timeouts, upstream 5xx, etc.
+
+- **影响健康度** / **Counts against health**：上游错误、超时等
+  Upstream errors, timeouts, etc.
+
+- **不影响健康度** / **Doesn't count against health**：客户端错误、预算超限等
+  Client errors, budget exceeded, etc.
+
+### 错误映射 / Error Mapping
+
+```rust
+impl Error {
+    pub fn status(&self) -> StatusCode { ... }
+    pub fn kind(&self) -> &'static str { ... }
+    pub fn is_retryable(&self) -> bool { ... }
+    pub fn counts_against_health(&self) -> bool { ... }
+    pub fn to_wire(&self, dialect: Dialect) -> Value { ... }
+}
+```
+
+## 并发模型 / Concurrency Model
+
+- 使用 `tokio` 异步运行时 / Uses `tokio` async runtime
+- `Arc<AppConfig>` 共享配置 / Shared configuration with `Arc<AppConfig>`
+- `RwLock<Registry>` 读写锁 / Read-write lock for registry
+- `Mutex` 保护健康状态 / Mutex protects health state
+- 原子操作用于断路器计数器 / Atomic operations for circuit breaker counters
+
+## 测试策略 / Testing Strategy
+
+- **单元测试** / **Unit Tests**：纯函数测试，如选举算法、配置验证
+  Pure function tests, like election algorithm, config validation
+
+- **集成测试** / **Integration Tests**：端到端测试，如冒烟测试
+  End-to-end tests, like smoke tests
+
+- **UI 测试** / **UI Tests**：无头 Chromium 测量界面布局
+  Headless Chromium measuring UI layout
+
+### 测试覆盖率 / Test Coverage
+
+- 核心逻辑：180+ 个测试 / Core logic: 180+ tests
+- 选举算法：15 个测试 / Election algorithm: 15 tests
+- 配置验证：20+ 个测试 / Config validation: 20+ tests
+- 路由逻辑：15+ 个测试 / Routing logic: 15+ tests
+
 ## 开发提示 / Development Tips
 
 - provider 的 "Compatibility" 开关用来对付 "OpenAI 兼容" 的方言差异
@@ -125,3 +275,9 @@ scripts/ui_layout_test.py 无头 Chromium 量界面控件的高度和基线
 
 - 价格是每百万 token，不是每 token
   Price is per million tokens, not per token
+
+- 配置变更后，进行中的请求使用旧配置
+  After config changes, in-flight requests use the old config
+
+- 电路断路器状态跨配置重新加载保持
+  Circuit breaker state persists across config reloads

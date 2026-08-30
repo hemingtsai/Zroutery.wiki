@@ -10,6 +10,18 @@ Zroutery 是一个本地 LLM 代理，将多个 LLM 提供商聚合成一个本�
 
 Zroutery is a local LLM proxy that aggregates multiple LLM providers into a single local endpoint, providing both Anthropic Messages API and OpenAI Chat Completions API.
 
+### 架构概览 / Architecture Overview
+
+```
+客户端 ──┬─ POST /v1/messages          (Anthropic 方言)
+         └─ POST /v1/chat/completions  (OpenAI 方言)
+                    │
+              统一 IR + 路由 + 失败转移
+                    │
+         ┌──────────┴──────────┐
+    DeepSeek (OpenAI 兼容)   OpenAI / Anthropic / Ollama / vLLM …
+```
+
 ## 核心功能 / Key Features
 
 - **多提供商聚合** / **Multi-provider Aggregation**：支持 OpenAI、Anthropic、DeepSeek、Ollama、vLLM 等
@@ -19,6 +31,8 @@ Zroutery is a local LLM proxy that aggregates multiple LLM providers into a sing
 - **预算控制** / **Budget Control**：按日/月设置支出上限
 - **余额查询** / **Balance Inquiry**：支持多个提供商的余额查询
 - **费用估算** / **Cost Estimation**：按币种分开统计，支持缓存命中计费
+- **电路断路器** / **Circuit Breaker**：三状态断路器（Closed → Open → HalfOpen）
+- **选举机制** / **Election Mechanism**：基于延迟和价格自动选择最佳模型
 
 ## 快速导航 / Quick Navigation
 
@@ -33,6 +47,15 @@ Zroutery is a local LLM proxy that aggregates multiple LLM providers into a sing
 - Node 20+
 - pnpm
 - Xcode Command Line Tools (macOS)
+
+## 项目结构 / Project Structure
+
+```
+crates/zroutery-core/     协议转换、模型注册表、路由、计费、预算、HTTP 服务
+src-tauri/                桌面外壳：菜单栏、钥匙串、配置持久化、Tauri 命令
+ui/                       React + TypeScript 仪表盘
+scripts/                  端到端测试和 UI 布局测试
+```
 
 ## 许可证 / License
 

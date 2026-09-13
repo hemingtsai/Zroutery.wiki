@@ -9,6 +9,7 @@
 - [主页](Home.md)
 - [快速入门](Getting-Started.md)
 - [配置指南](Configuration.md)
+- [路由与策略](Routing.md)
 - [API 端点](API.md)
 - [架构设计](Architecture.md)
 
@@ -17,6 +18,7 @@
 - [Home](Home-EN.md)
 - [Getting Started](Getting-Started-EN.md)
 - [Configuration](Configuration-EN.md)
+- [Routing](Routing-EN.md)
 - [API Endpoints](API-EN.md)
 - [Architecture](Architecture-EN.md)
 
